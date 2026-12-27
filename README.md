@@ -1,24 +1,37 @@
-# Student Task Manager API
+# Chapter 5 - Testing and CI/CD
 
-A simple REST API design for managing users and their tasks.
+This project continues the simple Python backend from Chapter 4.
 
-## Project resources
-- **Users**: stores and manages user information.
-- **Tasks**: stores tasks associated with users.
+## Project contents
 
-## API documentation
-- [Users endpoints](Users.md)
-- [Tasks endpoints](Tasks.md)
-- [Architecture diagram](Architecture.md)
+- `app.py`: simple HTTP backend.
+- `tests/test_app.py`: five automated test cases.
+- `TEST_CASES.md`: test case table.
+- `PIPELINE.md`: CI pipeline diagram, failure stage, and Docker explanation.
+- `Dockerfile`: builds the backend Docker image.
+- `.dockerignore`: excludes unnecessary files from the Docker build.
+- `.github/workflows/ci.yml`: GitHub Actions workflow.
 
-## Base URL
-`/api/v1`
+## Run tests locally
 
-## General conventions
-- Request and response bodies use JSON.
-- Resource names are plural.
-- A task belongs to one user.
-- IDs are unique identifiers.
+```bash
+python -m unittest discover -s tests -v
+```
 
-## Example relationships
-One user can have many tasks. Each task is associated with one user through `userId`.
+## Build the Docker image
+
+```bash
+docker build -t simple-backend .
+```
+
+## Run the container
+
+```bash
+docker run -d -p 8080:8000 --name simple-backend-container simple-backend
+```
+
+Open `http://localhost:8080` in a browser to test the backend.
+
+## Pipeline behavior
+
+When code is pushed to GitHub or a pull request is opened, GitHub Actions runs the tests. If they pass, it builds the Docker image. If a test fails, the workflow stops before the image build.
