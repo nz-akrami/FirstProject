@@ -1,58 +1,51 @@
-import json
+import tempfile
 import unittest
-from http.client import HTTPConnection
-from threading import Thread
-from app import create_server
+from pathlib import Path
+from unittest.mock import patch
+import app
 
 
-class SecurityTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.server = create_server()
-        cls.thread = Thread(target=cls.server.serve_forever, daemon=True)
-        cls.thread.start()
+class TaskStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp_dir.name) / "test_tasks.db"
+        self.db_patch = patch.object(app, "DB_PATH", self.db_path)
+        self.db_patch.start()
+        app.clear_cache()
+        app.initialize_database()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
-        cls.thread.join()
+    def tearDown(self):
+        app.clear_cache()
+        self.db_patch.stop()
+        self.temp_dir.cleanup()
 
-    def request(self, method, path, role=None, body=None):
-        connection = HTTPConnection("127.0.0.1", 8000)
-        headers = {}
-        if role:
-            headers["X-Role"] = role
-        payload = None
-        if body is not None:
-            payload = json.dumps(body)
-            headers["Content-Type"] = "application/json"
-        connection.request(method, path, body=payload, headers=headers)
-        result = connection.getresponse()
-        data = result.read()
-        status = result.status
-        connection.close()
-        return status, data
+    def test_added_task_is_saved(self):
+        task = app.add_task("Study Python")
+        app.clear_cache()
+        self.assertEqual(app.get_task(task["id"])["title"], "Study Python")
 
-    def test_missing_role_is_rejected(self):
-        status, _ = self.request("GET", "/tasks")
-        self.assertEqual(status, 401)
+    def test_read_task_is_cached(self):
+        task = app.add_task("Read chapter")
+        app.clear_cache()
+        loaded = app.get_task(task["id"])
+        self.assertIn(task["id"], app.task_cache)
+        self.assertEqual(loaded["title"], "Read chapter")
 
-    def test_member_can_view_tasks(self):
-        status, _ = self.request("GET", "/tasks", "Member")
-        self.assertEqual(status, 200)
+    def test_mark_done_updates_database_and_cache(self):
+        task = app.add_task("Complete project")
+        self.assertTrue(app.mark_task_done(task["id"]))
+        self.assertNotIn(task["id"], app.task_cache)
+        self.assertTrue(app.get_task(task["id"])["done"])
 
-    def test_member_cannot_view_users(self):
-        status, _ = self.request("GET", "/users", "Member")
-        self.assertEqual(status, 403)
+    def test_delete_removes_task_and_cache(self):
+        task = app.add_task("Temporary task")
+        self.assertTrue(app.delete_task(task["id"]))
+        self.assertIsNone(app.get_task(task["id"]))
+        self.assertNotIn(task["id"], app.task_cache)
 
-    def test_admin_can_view_users(self):
-        status, _ = self.request("GET", "/users", "Admin")
-        self.assertEqual(status, 200)
-
-    def test_member_cannot_delete_tasks(self):
-        status, _ = self.request("DELETE", "/tasks", "Member")
-        self.assertEqual(status, 403)
+    def test_empty_title_is_rejected(self):
+        with self.assertRaises(ValueError):
+            app.add_task("   ")
 
 
 if __name__ == "__main__":

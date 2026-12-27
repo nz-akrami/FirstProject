@@ -1,83 +1,154 @@
-from http.server import BaseHTTPRequestHandler, HTTPServer
-import json
+import sqlite3
+from pathlib import Path
 
-TASKS = [
-    {"id": 1, "title": "Finish the assignment", "done": False}
-]
-USERS = [
-    {"id": 1, "name": "Student One", "role": "Member"},
-    {"id": 2, "name": "Project Manager", "role": "Manager"}
-]
-
-ROLES = {"Member", "Manager", "Admin"}
+DB_PATH = Path(__file__).with_name("tasks.db")
+task_cache = {}
 
 
-def response(handler, status, data):
-    handler.send_response(status)
-    handler.send_header("Content-Type", "application/json; charset=utf-8")
-    handler.end_headers()
-    handler.wfile.write(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+def connect():
+    connection = sqlite3.connect(DB_PATH)
+    connection.row_factory = sqlite3.Row
+    return connection
 
 
-class RequestHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        role = self.headers.get("X-Role")
-
-        if role not in ROLES:
-            return response(self, 401, {"error": "Authentication required"})
-
-        if self.path == "/tasks":
-            return response(self, 200, {"tasks": TASKS})
-
-        if self.path == "/users":
-            if role != "Admin":
-                return response(self, 403, {"error": "Admin access required"})
-            return response(self, 200, {"users": USERS})
-
-        return response(self, 404, {"error": "Not found"})
-
-    def do_POST(self):
-        role = self.headers.get("X-Role")
-        if role not in ROLES:
-            return response(self, 401, {"error": "Authentication required"})
-
-        if self.path != "/tasks":
-            return response(self, 404, {"error": "Not found"})
-
-        length = int(self.headers.get("Content-Length", "0"))
-        try:
-            data = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return response(self, 400, {"error": "Invalid JSON"})
-
-        title = data.get("title")
-        if not isinstance(title, str) or not title.strip():
-            return response(self, 400, {"error": "A task title is required"})
-
-        task = {"id": len(TASKS) + 1, "title": title.strip(), "done": False}
-        TASKS.append(task)
-        return response(self, 201, {"task": task})
-
-    def do_DELETE(self):
-        role = self.headers.get("X-Role")
-        if role not in ROLES:
-            return response(self, 401, {"error": "Authentication required"})
-
-        if self.path != "/tasks":
-            return response(self, 404, {"error": "Not found"})
-
-        if role not in {"Manager", "Admin"}:
-            return response(self, 403, {"error": "Manager or Admin access required"})
-
-        TASKS.clear()
-        return response(self, 200, {"message": "All tasks deleted"})
+def initialize_database():
+    with connect() as connection:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                done INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
 
 
-def create_server():
-    return HTTPServer(("127.0.0.1", 8000), RequestHandler)
+def add_task(title):
+    clean_title = title.strip()
+    if not clean_title:
+        raise ValueError("Task title cannot be empty")
+
+    with connect() as connection:
+        cursor = connection.execute(
+            "INSERT INTO tasks (title, done) VALUES (?, 0)",
+            (clean_title,)
+        )
+        task_id = cursor.lastrowid
+
+    task = {"id": task_id, "title": clean_title, "done": False}
+    task_cache[task_id] = task
+    return task
+
+
+def get_task(task_id):
+    if task_id in task_cache:
+        return task_cache[task_id]
+
+    with connect() as connection:
+        row = connection.execute(
+            "SELECT id, title, done FROM tasks WHERE id = ?",
+            (task_id,)
+        ).fetchone()
+
+    if row is None:
+        return None
+
+    task = {
+        "id": row["id"],
+        "title": row["title"],
+        "done": bool(row["done"])
+    }
+    task_cache[task_id] = task
+    return task
+
+
+def get_all_tasks():
+    with connect() as connection:
+        rows = connection.execute(
+            "SELECT id, title, done FROM tasks ORDER BY id"
+        ).fetchall()
+
+    tasks = [
+        {"id": row["id"], "title": row["title"], "done": bool(row["done"])}
+        for row in rows
+    ]
+
+    for task in tasks:
+        task_cache[task["id"]] = task
+
+    return tasks
+
+
+def mark_task_done(task_id):
+    with connect() as connection:
+        cursor = connection.execute(
+            "UPDATE tasks SET done = 1 WHERE id = ?",
+            (task_id,)
+        )
+
+    if cursor.rowcount == 0:
+        return False
+
+    task_cache.pop(task_id, None)
+    return True
+
+
+def delete_task(task_id):
+    with connect() as connection:
+        cursor = connection.execute(
+            "DELETE FROM tasks WHERE id = ?",
+            (task_id,)
+        )
+
+    task_cache.pop(task_id, None)
+    return cursor.rowcount > 0
+
+
+def clear_cache():
+    task_cache.clear()
+
+
+def main():
+    initialize_database()
+    print("Student Task Manager")
+    print("1. Add task")
+    print("2. Show tasks")
+    print("3. Mark task as done")
+    print("4. Delete task")
+    print("5. Exit")
+
+    while True:
+        choice = input("Choose: ").strip()
+
+        if choice == "1":
+            title = input("Task title: ")
+            try:
+                task = add_task(title)
+                print("Added:", task)
+            except ValueError as error:
+                print(error)
+        elif choice == "2":
+            for task in get_all_tasks():
+                print(task)
+        elif choice == "3":
+            try:
+                task_id = int(input("Task ID: "))
+                print("Updated" if mark_task_done(task_id) else "Task not found")
+            except ValueError:
+                print("Enter a valid number")
+        elif choice == "4":
+            try:
+                task_id = int(input("Task ID: "))
+                print("Deleted" if delete_task(task_id) else "Task not found")
+            except ValueError:
+                print("Enter a valid number")
+        elif choice == "5":
+            break
+        else:
+            print("Invalid choice")
 
 
 if __name__ == "__main__":
-    server = create_server()
-    print("Server is running on http://127.0.0.1:8000")
-    server.serve_forever()
+    initialize_database()
+    main()

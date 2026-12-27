@@ -1,33 +1,22 @@
-# Chapter 6 - Security
+# Chapter 7 - Storage for Student Task Manager
 
-This project continues the simple Python Student Task Manager backend.
+This project demonstrates a simple storage design for a Python Task Manager.
 
-## Access levels
-- Member: can view tasks and create a task.
-- Manager: can view, create, update, and delete tasks.
-- Admin: can do everything a Manager can do, and can view the user list.
-
-## Sensitive endpoints
-- `GET /users`: user information; Admin only.
-- `DELETE /tasks`: deleting tasks; Manager or Admin.
-- `POST /tasks`: creating tasks; Member, Manager, or Admin.
-- `GET /tasks`: viewing tasks; all signed-in roles.
+## Recommended design
+- **Primary data:** SQLite database (`tasks.db`). Tasks must remain available after the program closes, so they are stored persistently.
+- **Cache:** an in-memory Python dictionary. It temporarily keeps recently requested task data to make repeated reads faster. The cache can be cleared or rebuilt from SQLite.
+- **Why SQLite?** This is a small learning project with structured task records and relationships. SQLite is lightweight, needs no separate database server, and supports SQL queries and transactions.
+- **Why not Redis as the main database?** Redis is excellent for fast caching, but for this small project SQLite is simpler as the durable primary store. Redis could be added later as a shared cache if the application grows.
+- **Why not MongoDB?** MongoDB is useful when records have flexible or changing document structures. The Task Manager has predictable fields (`id`, `title`, `done`), so a relational SQLite table is a straightforward fit.
 
 ## Run
 ```bash
 python app.py
 ```
-The server starts on `http://127.0.0.1:8000`.
 
-For this classroom demo, send a role in the `X-Role` request header (`Member`, `Manager`, or `Admin`). This header is only a simulation for learning access control. A real application must identify users through secure authentication and must never trust a role supplied directly by the client.
-
-## Example
-```bash
-curl -H "X-Role: Member" http://127.0.0.1:8000/tasks
-curl -H "X-Role: Admin" http://127.0.0.1:8000/users
-```
-
-## Tests
+## Run tests
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+The database file is created automatically when the app is used.
