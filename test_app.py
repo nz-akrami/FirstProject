@@ -1,49 +1,58 @@
 import json
-import threading
 import unittest
-from urllib.request import urlopen
-from urllib.error import HTTPError
-
+from http.client import HTTPConnection
+from threading import Thread
 from app import create_server
 
 
-class BackendTests(unittest.TestCase):
+class SecurityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = create_server(port=0)
-        cls.port = cls.server.server_address[1]
-        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.server = create_server()
+        cls.thread = Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
-        cls.base_url = f"http://127.0.0.1:{cls.port}"
 
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
-        cls.thread.join(timeout=2)
+        cls.thread.join()
 
-    def test_home_returns_200(self):
-        with urlopen(self.base_url + "/") as response:
-            self.assertEqual(response.status, 200)
+    def request(self, method, path, role=None, body=None):
+        connection = HTTPConnection("127.0.0.1", 8000)
+        headers = {}
+        if role:
+            headers["X-Role"] = role
+        payload = None
+        if body is not None:
+            payload = json.dumps(body)
+            headers["Content-Type"] = "application/json"
+        connection.request(method, path, body=payload, headers=headers)
+        result = connection.getresponse()
+        data = result.read()
+        status = result.status
+        connection.close()
+        return status, data
 
-    def test_home_returns_expected_message(self):
-        with urlopen(self.base_url + "/") as response:
-            data = json.loads(response.read().decode("utf-8"))
-            self.assertEqual(data["message"], "Backend is running")
+    def test_missing_role_is_rejected(self):
+        status, _ = self.request("GET", "/tasks")
+        self.assertEqual(status, 401)
 
-    def test_home_returns_chapter_number(self):
-        with urlopen(self.base_url + "/") as response:
-            data = json.loads(response.read().decode("utf-8"))
-            self.assertEqual(data["chapter"], 5)
+    def test_member_can_view_tasks(self):
+        status, _ = self.request("GET", "/tasks", "Member")
+        self.assertEqual(status, 200)
 
-    def test_home_returns_json_content_type(self):
-        with urlopen(self.base_url + "/") as response:
-            self.assertIn("application/json", response.headers.get("Content-Type", ""))
+    def test_member_cannot_view_users(self):
+        status, _ = self.request("GET", "/users", "Member")
+        self.assertEqual(status, 403)
 
-    def test_unknown_path_returns_404(self):
-        with self.assertRaises(HTTPError) as error:
-            urlopen(self.base_url + "/unknown")
-        self.assertEqual(error.exception.code, 404)
+    def test_admin_can_view_users(self):
+        status, _ = self.request("GET", "/users", "Admin")
+        self.assertEqual(status, 200)
+
+    def test_member_cannot_delete_tasks(self):
+        status, _ = self.request("DELETE", "/tasks", "Member")
+        self.assertEqual(status, 403)
 
 
 if __name__ == "__main__":

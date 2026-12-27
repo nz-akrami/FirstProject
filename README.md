@@ -1,37 +1,33 @@
-# Chapter 5 - Testing and CI/CD
+# Chapter 6 - Security
 
-This project continues the simple Python backend from Chapter 4.
+This project continues the simple Python Student Task Manager backend.
 
-## Project contents
+## Access levels
+- Member: can view tasks and create a task.
+- Manager: can view, create, update, and delete tasks.
+- Admin: can do everything a Manager can do, and can view the user list.
 
-- `app.py`: simple HTTP backend.
-- `tests/test_app.py`: five automated test cases.
-- `TEST_CASES.md`: test case table.
-- `PIPELINE.md`: CI pipeline diagram, failure stage, and Docker explanation.
-- `Dockerfile`: builds the backend Docker image.
-- `.dockerignore`: excludes unnecessary files from the Docker build.
-- `.github/workflows/ci.yml`: GitHub Actions workflow.
+## Sensitive endpoints
+- `GET /users`: user information; Admin only.
+- `DELETE /tasks`: deleting tasks; Manager or Admin.
+- `POST /tasks`: creating tasks; Member, Manager, or Admin.
+- `GET /tasks`: viewing tasks; all signed-in roles.
 
-## Run tests locally
+## Run
+```bash
+python app.py
+```
+The server starts on `http://127.0.0.1:8000`.
 
+For this classroom demo, send a role in the `X-Role` request header (`Member`, `Manager`, or `Admin`). This header is only a simulation for learning access control. A real application must identify users through secure authentication and must never trust a role supplied directly by the client.
+
+## Example
+```bash
+curl -H "X-Role: Member" http://127.0.0.1:8000/tasks
+curl -H "X-Role: Admin" http://127.0.0.1:8000/users
+```
+
+## Tests
 ```bash
 python -m unittest discover -s tests -v
 ```
-
-## Build the Docker image
-
-```bash
-docker build -t simple-backend .
-```
-
-## Run the container
-
-```bash
-docker run -d -p 8080:8000 --name simple-backend-container simple-backend
-```
-
-Open `http://localhost:8080` in a browser to test the backend.
-
-## Pipeline behavior
-
-When code is pushed to GitHub or a pull request is opened, GitHub Actions runs the tests. If they pass, it builds the Docker image. If a test fails, the workflow stops before the image build.
